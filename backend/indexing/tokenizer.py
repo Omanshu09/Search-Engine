@@ -1,11 +1,3 @@
-"""
-Text tokenization for indexing and BM25 scoring.
-
-This has a real, working baseline implementation (lowercase, strip
-punctuation, split on whitespace, remove a small stopword list) since
-tokenization quality directly affects retrieval quality and is cheap to
-get right early.
-"""
 import re
 from typing import List
 
@@ -25,7 +17,6 @@ class Tokenizer:
         self.remove_stopwords = remove_stopwords
 
     def tokenize(self, text: str) -> List[str]:
-        """Lowercase, strip punctuation, split into word tokens."""
         tokens = _TOKEN_RE.findall(text.lower())
         if self.remove_stopwords:
             tokens = [t for t in tokens if t not in _STOPWORDS]

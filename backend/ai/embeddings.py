@@ -1,16 +1,3 @@
-"""
-Text embedding generation for semantic search.
-
-Two backends:
-- If `model_name` is set as "openai:<model>", calls the OpenAI embeddings
-  API (requires OPENAI-compatible key in config.llm_api_key or a dedicated
-  key -- see EmbeddingClient.__init__).
-- Otherwise, falls back to a dependency-free deterministic hashing
-  embedding (a bag-of-words vector hashed into a fixed dimension and
-  L2-normalized). This is not "real" semantic understanding, but it gives
-  ATLAS a working, zero-cost semantic-similarity signal out of the box so
-  the pipeline is never blocked on external services being configured.
-"""
 import hashlib
 import math
 from typing import List

@@ -34,5 +34,3 @@ def test_html_parser_extracts_title_text_and_links():
     assert "https://example.com/about" in parsed.links
 
 
-# Crawler.crawl_url() and discover_seed_urls() hit the network, so they're
-# exercised via manual/integration testing rather than unit tests here.

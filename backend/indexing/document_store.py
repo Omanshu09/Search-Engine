@@ -1,11 +1,3 @@
-"""
-Document storage.
-
-Persists the raw/cleaned text and metadata for each indexed document so
-search results and citations can be resolved back to actual content.
-In-memory placeholder now; swap for PostgreSQL/SQLite without changing
-the interface.
-"""
 from dataclasses import dataclass
 from typing import Dict, Optional
 

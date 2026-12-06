@@ -1,27 +1,20 @@
-"""
-Research engine orchestration.
-
-Given a natural-language question, reuses search_engine.py's discovery +
-crawl + index pipeline to gather sources, extracts claims from each source,
-reconciles those claims across sources (evidence_engine.py), attaches
-citations (citation_engine.py), and synthesizes a final cited answer
-(ai/rag.py -- LLM-backed when configured, extractive fallback otherwise).
-"""
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List
 
-from backend.core.search_engine import SearchEngine
-from backend.core.evidence_engine import EvidenceEngine
-from backend.core.citation_engine import CitationEngine
 from backend.ai.claim_extractor import ClaimExtractor
 from backend.ai.rag import RAGSynthesizer
+from backend.core.citation_engine import CitationEngine
+from backend.core.evidence_engine import EvidenceEngine
+from backend.core.search_engine import SearchEngine
 from backend.models.research_models import ResearchRequest, ResearchResponse
 from backend.models.search_models import SearchRequest
 from backend.models.source_models import SourceRef
-from backend.utils.urls import get_domain
 from backend.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+_EVIDENCE_POOL_SIZE = 10
 
 
 class ResearchEngine:
@@ -43,20 +36,20 @@ class ResearchEngine:
         started = time.perf_counter()
 
         search_response = self.search_engine.search(
-            SearchRequest(query=request.question, top_k=request.max_sources, use_semantic_search=True)
+            SearchRequest(query=request.question, top_k=_EVIDENCE_POOL_SIZE, mode="evidence")
         )
+        selected = search_response.results[: request.max_sources]
 
         sources_by_id: Dict[str, SourceRef] = {}
-        claims_by_source: Dict[str, List[str]] = {}
-
-        for result in search_response.results:
-            source_ref = SourceRef(id=result.id, title=result.title, url=result.url, domain=result.source_domain)
-            sources_by_id[result.id] = source_ref
-
+        texts: Dict[str, str] = {}
+        for result in selected:
+            sources_by_id[result.id] = SourceRef(
+                id=result.id, title=result.title, url=result.url, domain=result.source_domain
+            )
             doc = self.search_engine.index_manager.get_document(result.id)
-            source_text = doc.text if doc else result.snippet
-            claims_by_source[result.id] = self.claim_extractor.extract(source_text)
+            texts[result.id] = doc.text if doc else result.snippet
 
+        claims_by_source = self._extract_claims(texts, request.question)
         evidence = self.evidence_engine.evaluate(claims_by_source, sources_by_id)
         cited_sources = self.citation_engine.attach_citations(evidence)
 
@@ -67,15 +60,26 @@ class ResearchEngine:
                 index = source_index_by_id.get(source.id)
                 if index is not None:
                     rag_evidence.append({"claim": claim_evidence.claim, "source_index": index})
-                    break  # one representative citation per claim is enough for the prompt
+                    break
 
-        answer = self.rag_synthesizer.synthesize(request.question, rag_evidence)
+        synthesis = self.rag_synthesizer.synthesize(request.question, rag_evidence)
 
         took_ms = (time.perf_counter() - started) * 1000
         return ResearchResponse(
             question=request.question,
-            answer=answer,
+            answer=synthesis.answer,
+            llm_used=synthesis.llm_used,
             claims=evidence,
             sources=cited_sources,
             took_ms=took_ms,
         )
+
+    def _extract_claims(self, texts: Dict[str, str], question: str) -> Dict[str, List[str]]:
+        if not texts:
+            return {}
+        with ThreadPoolExecutor(max_workers=len(texts)) as pool:
+            futures = {
+                source_id: pool.submit(self.claim_extractor.extract, text, question)
+                for source_id, text in texts.items()
+            }
+            return {source_id: future.result() for source_id, future in futures.items()}

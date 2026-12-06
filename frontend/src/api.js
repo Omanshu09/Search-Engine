@@ -1,42 +1,44 @@
-/**
- * Thin fetch wrapper around the ATLAS backend API.
- *
- * In local dev, "/api" is proxied to the backend by Vite (see vite.config.js).
- * In production, frontend and backend are deployed separately, so
- * VITE_API_BASE_URL must be set at build time to the backend's public URL
- * (e.g. "https://atlas-backend.onrender.com/api"). Set it in your hosting
- * provider's environment variables, or in a .env file (see .env.example).
- */
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
 
-async function request(path, options = {}) {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+export class ApiError extends Error {}
+
+function messageForStatus(status) {
+  if (status === 404 || status === 502 || status === 503 || status === 504) {
+    return "The search server is waking up. Try again in a few seconds.";
+  }
+  if (status === 422) {
+    return "That search couldn’t be processed. Try different words.";
+  }
+  return "The search server ran into a problem. Try again in a moment.";
+}
+
+async function post(path, body, signal) {
+  let response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    throw new ApiError("Couldn’t reach the search server. Check your connection and try again.");
+  }
   if (!response.ok) {
-    throw new Error(`ATLAS API error ${response.status}: ${await response.text()}`);
+    throw new ApiError(messageForStatus(response.status));
   }
   return response.json();
 }
 
-export function search(query, options = {}) {
-  return request("/search/", {
-    method: "POST",
-    body: JSON.stringify({ query, top_k: 10, use_semantic_search: true, ...options }),
-  });
+export function searchWeb(query, signal) {
+  return post("/search/", { query, top_k: 10, mode: "web" }, signal);
 }
 
-export function research(question, options = {}) {
-  return request("/research/", {
-    method: "POST",
-    body: JSON.stringify({ question, max_sources: 8, depth: "standard", ...options }),
-  });
+export function searchEvidence(query, signal) {
+  return post("/search/", { query, top_k: 10, mode: "evidence" }, signal);
 }
 
-export function submitFeedback(payload) {
-  return request("/feedback/", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+export function synthesize(query, signal) {
+  return post("/research/", { question: query, max_sources: 3 }, signal);
 }

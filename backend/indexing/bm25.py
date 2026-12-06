@@ -1,9 +1,3 @@
-"""
-BM25 ranking function over an InvertedIndex.
-
-Standard Okapi BM25 implementation used as the keyword-relevance signal
-that ranking_engine.py blends with semantic search scores.
-"""
 import math
 from typing import Dict, List, Tuple
 

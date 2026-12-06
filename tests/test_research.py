@@ -42,6 +42,16 @@ def test_citation_engine_dedupes_sources_in_order():
 
 
 def test_rag_synthesizer_extractive_fallback_without_llm():
-    synth = RAGSynthesizer(llm_client=LLMClient())  # no provider/key -> not configured
-    answer = synth.synthesize("What happened?", [{"claim": "The bridge opened in 1932.", "source_index": 1}])
-    assert "1932" in answer
+    synth = RAGSynthesizer(llm_client=LLMClient())
+    result = synth.synthesize("What happened?", [{"claim": "The bridge opened in 1932.", "source_index": 1}])
+    assert "1932" in result.answer
+    assert result.llm_used is False
+
+
+def test_llm_provider_is_inferred_from_api_key():
+    assert LLMClient(api_key="gsk_abc").provider == "groq"
+    assert LLMClient(api_key="sk-ant-abc").provider == "anthropic"
+    assert LLMClient(api_key="sk-abc").provider == "openai"
+    assert LLMClient(provider="openai", api_key="gsk_abc").provider == "openai"
+    assert LLMClient(api_key="gsk_abc").model == "llama-3.3-70b-versatile"
+    assert LLMClient().is_configured is False

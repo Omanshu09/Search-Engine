@@ -1,11 +1,3 @@
-"""
-HTTP fetching for the crawler.
-
-Synchronous httpx client with timeouts, redirects, and a fixed User-Agent,
-so crawler.py doesn't deal with transport concerns directly. Kept
-synchronous (rather than async) so it can be called directly from FastAPI's
-sync route handlers, which run in a threadpool.
-"""
 from dataclasses import dataclass
 
 import httpx
@@ -16,7 +8,7 @@ logger = get_logger(__name__)
 
 
 class FetchError(Exception):
-    """Raised when a page cannot be fetched."""
+    pass
 
 
 @dataclass

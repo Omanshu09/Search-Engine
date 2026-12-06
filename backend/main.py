@@ -1,10 +1,3 @@
-"""
-ATLAS backend entry point.
-
-Boots the FastAPI application, wires up routers, and initializes shared
-resources (index, document store, crawler manager, AI clients) via the
-dependency container defined in dependencies.py.
-"""
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -16,10 +9,9 @@ settings = get_settings()
 app = FastAPI(
     title="ATLAS",
     description="Web Research & Evidence Engine",
-    version="0.1.0",
+    version="0.2.0",
 )
 
-# TODO: restrict origins via settings.allowed_origins before deploying publicly
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,

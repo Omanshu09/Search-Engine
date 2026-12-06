@@ -8,5 +8,3 @@ def test_query_processor_normalizes_query():
     assert processed.keywords == ["hello", "world"]
 
 
-# Full SearchEngine.search() hits the network (seed discovery + crawling),
-# so it's exercised via manual/integration testing rather than unit tests here.

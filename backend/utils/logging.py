@@ -1,9 +1,3 @@
-"""
-Centralized logging configuration.
-
-Provides a single get_logger() so every module logs in a consistent
-format instead of each file configuring its own logger.
-"""
 import logging
 import sys
 

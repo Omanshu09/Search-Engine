@@ -1,16 +1,8 @@
-"""
-Claim extraction.
-
-Pulls discrete, checkable factual claims out of a source's text so
-evidence_engine.py can compare claims across sources. Uses the LLM when
-configured for higher-quality extraction; otherwise falls back to a
-heuristic (sentences containing numbers, dates, or enough content words
-tend to be checkable factual statements, unlike filler sentences).
-"""
 import re
-from typing import List
+from typing import List, Optional
 
 from backend.ai.llm import LLMClient
+from backend.core.passages import relevant_sentences, relevant_text
 from backend.utils.logging import get_logger
 from backend.utils.text import split_sentences
 
@@ -24,16 +16,18 @@ class ClaimExtractor:
         self.llm_client = llm_client
         self.max_claims = max_claims
 
-    def extract(self, source_text: str) -> List[str]:
+    def extract(self, source_text: str, query: Optional[str] = None) -> List[str]:
         if self.llm_client and self.llm_client.is_configured:
-            return self._extract_with_llm(source_text)
-        return self._extract_heuristic(source_text)
+            return self._extract_with_llm(source_text, query)
+        return self._extract_heuristic(source_text, query)
 
-    def _extract_with_llm(self, source_text: str) -> List[str]:
+    def _extract_with_llm(self, source_text: str, query: Optional[str]) -> List[str]:
+        passage = relevant_text(source_text, query, max_chars=3500) if query else source_text[:4000]
+        focus = f"Focus on claims that help answer this question: {query}\n" if query else ""
         prompt = (
             "List the distinct, checkable factual claims made in the passage below. "
             "Return one claim per line, plain text, no numbering, no commentary. "
-            f"Return at most {self.max_claims} claims.\n\nPassage:\n{source_text[:4000]}"
+            f"Return at most {self.max_claims} claims.\n{focus}\nPassage:\n{passage}"
         )
         try:
             raw = self.llm_client.complete(prompt, max_tokens=500)
@@ -42,11 +36,15 @@ class ClaimExtractor:
                 "LLM claim extraction failed (%s: %s); falling back to heuristic extraction.",
                 type(exc).__name__, exc,
             )
-            return self._extract_heuristic(source_text)
+            return self._extract_heuristic(source_text, query)
         claims = [line.strip("-* \t") for line in raw.splitlines() if line.strip()]
-        return claims[: self.max_claims]
+        return claims[: self.max_claims] or self._extract_heuristic(source_text, query)
 
-    def _extract_heuristic(self, source_text: str) -> List[str]:
+    def _extract_heuristic(self, source_text: str, query: Optional[str]) -> List[str]:
+        if query:
+            picked = relevant_sentences(source_text, query, self.max_claims)
+            if picked:
+                return picked
         sentences = split_sentences(source_text)
         candidates = [
             s for s in sentences

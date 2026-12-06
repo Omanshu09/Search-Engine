@@ -1,9 +1,3 @@
-"""
-HTML content extraction.
-
-Given raw HTML, extracts the page title, main readable text (with nav/
-script/style/footer boilerplate stripped), and absolute outbound links.
-"""
 from dataclasses import dataclass, field
 from typing import List
 from urllib.parse import urljoin

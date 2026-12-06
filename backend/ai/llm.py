@@ -1,35 +1,36 @@
-"""
-LLM client abstraction.
-
-Supports Anthropic and OpenAI's chat-completion REST APIs directly via
-httpx (no SDK dependency). If no provider/key is configured, `is_configured`
-is False and callers (rag.py, claim_extractor.py) are expected to fall back
-to non-LLM behavior instead of calling complete().
-"""
 import httpx
 
 from backend.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+_REQUEST_TIMEOUT_SECONDS = 25
+
 _DEFAULT_MODELS = {
-    # NOTE: always use the full dated model id, not a bare alias like
-    # "claude-sonnet-4-5". Anthropic periodically retires/repoints model
-    # identifiers; a bare alias that stops resolving fails every LLM call,
-    # which RAGSynthesizer/ClaimExtractor silently swallow and fall back
-    # from -- so answers quietly degrade to crude extractive text with no
-    # visible error. Check
-    # https://platform.claude.com/docs/en/about-claude/model-deprecations
-    # periodically and update this if the model is deprecated.
-    "anthropic": "claude-sonnet-4-5-20250929",
+    "anthropic": "claude-haiku-5-5",
     "openai": "gpt-4o-mini",
+    "groq": "llama-3.3-70b-versatile",
 }
+
+_OPENAI_COMPATIBLE_URLS = {
+    "openai": "https://api.openai.com/v1/chat/completions",
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+}
+
+
+def infer_provider(api_key: str) -> str:
+    key = api_key.strip()
+    if key.startswith("sk-ant-"):
+        return "anthropic"
+    if key.startswith("sk-"):
+        return "openai"
+    return "groq"
 
 
 class LLMClient:
     def __init__(self, provider: str = "", api_key: str = "", model: str = ""):
-        self.provider = provider.lower().strip()
-        self.api_key = api_key
+        self.api_key = api_key.strip()
+        self.provider = provider.lower().strip() or (infer_provider(self.api_key) if self.api_key else "")
         self.model = model or _DEFAULT_MODELS.get(self.provider, "")
 
     @property
@@ -42,8 +43,8 @@ class LLMClient:
 
         if self.provider == "anthropic":
             return self._complete_anthropic(prompt, max_tokens)
-        if self.provider == "openai":
-            return self._complete_openai(prompt, max_tokens)
+        if self.provider in _OPENAI_COMPATIBLE_URLS:
+            return self._complete_openai_compatible(prompt, max_tokens)
         raise ValueError(f"Unsupported LLM provider: {self.provider!r}")
 
     def _complete_anthropic(self, prompt: str, max_tokens: int) -> str:
@@ -59,22 +60,22 @@ class LLMClient:
                 "max_tokens": max_tokens,
                 "messages": [{"role": "user", "content": prompt}],
             },
-            timeout=60,
+            timeout=_REQUEST_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
         data = response.json()
         return "".join(block.get("text", "") for block in data.get("content", []))
 
-    def _complete_openai(self, prompt: str, max_tokens: int) -> str:
+    def _complete_openai_compatible(self, prompt: str, max_tokens: int) -> str:
         response = httpx.post(
-            "https://api.openai.com/v1/chat/completions",
+            _OPENAI_COMPATIBLE_URLS[self.provider],
             headers={"Authorization": f"Bearer {self.api_key}"},
             json={
                 "model": self.model,
                 "max_tokens": max_tokens,
                 "messages": [{"role": "user", "content": prompt}],
             },
-            timeout=60,
+            timeout=_REQUEST_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
         data = response.json()

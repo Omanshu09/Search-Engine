@@ -1,10 +1,3 @@
-"""
-URL frontier management.
-
-Tracks which URLs have been discovered, fetched, or are queued, avoids
-re-crawling duplicates, and normalizes URLs (strip tracking params,
-resolve relative links, dedupe trailing slashes, etc.).
-"""
 from typing import Set
 from urllib.parse import urljoin, urlparse, urlunparse, parse_qsl, urlencode
 
@@ -20,7 +13,6 @@ class URLManager:
         self._queue: list[str] = []
 
     def normalize(self, url: str, base_url: str | None = None) -> str:
-        """Resolve relative URLs, strip fragments/tracking params, lowercase host."""
         resolved = urljoin(base_url, url) if base_url else url
         parsed = urlparse(resolved)
         query_pairs = [
@@ -31,7 +23,6 @@ class URLManager:
         return urlunparse(parsed._replace(netloc=netloc, query=urlencode(query_pairs), fragment=""))
 
     def enqueue(self, url: str) -> bool:
-        """Add a URL to the crawl queue if not already seen. Returns True if enqueued."""
         if url in self._seen:
             return False
         self._seen.add(url)

@@ -1,10 +1,3 @@
-"""
-Semantic (vector) search.
-
-Compares a query embedding against a set of candidate document embeddings
-(passed in by the caller -- index_manager.py owns the actual vector
-storage) using cosine similarity.
-"""
 from typing import Dict, List, Tuple
 
 from backend.ai.embeddings import EmbeddingClient, cosine_similarity

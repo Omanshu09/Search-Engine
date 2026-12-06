@@ -1,10 +1,3 @@
-"""
-Shared dependency providers for FastAPI routes.
-
-Anything expensive to construct (index manager, crawler, embedding/LLM
-clients, engines) is created once per process and reused via these
-dependency functions instead of being instantiated per-request.
-"""
 from functools import lru_cache
 
 from backend.config import get_settings
@@ -110,6 +103,11 @@ def get_search_engine() -> SearchEngine:
         ranking_engine=get_ranking_engine(),
         seed_urls_per_query=settings.seed_urls_per_query,
         max_crawl_concurrency=settings.max_crawl_concurrency,
+        max_results_per_domain=settings.max_results_per_domain,
+        crawl_pool_size=settings.crawl_pool_size,
+        discovery_deadline_seconds=settings.discovery_deadline_seconds,
+        crawl_deadline_seconds=settings.crawl_deadline_seconds,
+        cache_ttl_seconds=settings.search_cache_ttl_seconds,
     )
 
 

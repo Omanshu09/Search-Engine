@@ -1,5 +1,5 @@
-"""Shared models describing a retrieved web source."""
 from typing import Optional
+
 from pydantic import BaseModel
 
 

@@ -1,16 +1,9 @@
-"""
-Inverted index: term -> list of (document_id, term_frequency) postings.
-
-Baseline in-memory implementation. index_manager.py is responsible for
-persistence; this class focuses purely on the data structure and lookups.
-"""
 from collections import defaultdict
 from typing import Dict, List, Tuple
 
 
 class InvertedIndex:
     def __init__(self):
-        # term -> {doc_id: term_frequency}
         self._postings: Dict[str, Dict[str, int]] = defaultdict(dict)
         self.doc_lengths: Dict[str, int] = {}
         self.total_docs: int = 0

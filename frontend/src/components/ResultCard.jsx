@@ -1,17 +1,24 @@
 import React from "react";
 
-/**
- * Single search result: title (linked), domain, snippet.
- * `result` shape matches backend SearchResultItem model.
- */
-export default function ResultCard({ result }) {
+export default function ResultCard({ result, evidence }) {
   return (
-    <div className="result-card">
-      <a href={result.url} target="_blank" rel="noreferrer">
-        <h3>{result.title}</h3>
-      </a>
-      <div className="result-domain">{result.source_domain}</div>
-      <p>{result.snippet}</p>
-    </div>
+    <article className="result-card">
+      <div className="result-source">
+        {evidence && <span className="result-label">{result.source_label}</span>}
+        {evidence && <span className="result-type">{result.source_type}</span>}
+        <span className="result-domain">{result.source_domain}</span>
+      </div>
+      <h3>
+        <a href={result.url} target="_blank" rel="noreferrer">
+          {result.title}
+        </a>
+      </h3>
+      {result.snippet &&
+        (evidence ? (
+          <blockquote className="result-passage">{result.snippet}</blockquote>
+        ) : (
+          <p className="result-snippet">{result.snippet}</p>
+        ))}
+    </article>
   );
 }

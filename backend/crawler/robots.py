@@ -1,10 +1,3 @@
-"""
-robots.txt compliance.
-
-Fetches and caches robots.txt per domain and answers whether a given URL
-is allowed to be crawled by ATLAS's user agent. Uses the stdlib
-RobotFileParser for the actual matching logic.
-"""
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 from typing import Dict
@@ -40,11 +33,8 @@ class RobotsChecker:
             if response.status_code == 200:
                 parser.parse(response.text.splitlines())
             else:
-                # No robots.txt (404, etc.) -> permissive by default.
                 parser.parse([])
         except httpx.HTTPError:
-            # Network failure fetching robots.txt: be permissive rather than
-            # blocking crawls entirely, but log it so it's visible.
             logger.warning("Could not fetch robots.txt for %s; allowing by default", domain_key)
             parser.parse([])
 

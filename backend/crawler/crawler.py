@@ -1,16 +1,6 @@
-"""
-Crawler orchestration.
-
-Ties together url_manager.py (frontier), robots.py (policy), page_fetcher.py
-(transport), and html_parser.py (extraction) into a polite crawler.
-
-ATLAS does not run its own always-on, whole-web crawl (that would require
-the "enormous infrastructure" the project spec explicitly says to avoid).
-Instead, `discover_seed_urls` uses a lightweight web-search library purely
-to find candidate URLs for a given query; ATLAS then does its own fetching,
-parsing, indexing, and ranking of those pages.
-"""
-
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeout
+from dataclasses import dataclass
 from typing import List, Optional
 
 from backend.crawler.url_manager import URLManager
@@ -18,12 +8,22 @@ from backend.crawler.robots import RobotsChecker
 from backend.crawler.page_fetcher import PageFetcher, FetchError
 from backend.crawler.html_parser import HTMLParser, ParsedPage
 from backend.utils.logging import get_logger
+from backend.utils.urls import is_valid_http_url
 
 logger = get_logger(__name__)
+
+_SEARCH_BACKENDS = ["bing", "brave", "google", "mojeek", "startpage"]
 
 
 class CrawledPage(ParsedPage):
     pass
+
+
+@dataclass
+class DiscoveredResult:
+    url: str
+    title: str
+    snippet: str
 
 
 class Crawler:
@@ -38,127 +38,77 @@ class Crawler:
         self.robots_checker = robots_checker
         self.page_fetcher = page_fetcher
         self.html_parser = html_parser
+        self._preferred_backend: Optional[str] = None
 
-    def discover_seed_urls(self, query: str, limit: int = 15) -> List[str]:
-        """
-        Find candidate URLs using DDGS with explicit search-provider
-        fallback order.
+    def _backend_order(self) -> List[str]:
+        preferred = self._preferred_backend
+        if preferred is None:
+            return list(_SEARCH_BACKENDS)
+        return [preferred] + [b for b in _SEARCH_BACKENDS if b != preferred]
 
-        DDGS is only used for URL discovery. ATLAS performs the actual
-        fetching, parsing, indexing, and ranking.
-        """
+    def discover_results(self, query: str, limit: int = 10) -> List[DiscoveredResult]:
         try:
             from ddgs import DDGS
         except ImportError:
-            logger.error(
-                "ddgs is not installed; cannot discover seed URLs. "
-                "pip install ddgs"
-            )
+            logger.error("ddgs is not installed; cannot discover results. pip install ddgs")
             return []
 
-        urls: List[str] = []
-
-        # Try several providers explicitly. If one provider fails because
-        # of timeout, TLS, rate limiting, or blocking, try the next one.
-        backends = [
-            "bing",
-            "brave",
-            "google",
-            "mojeek",
-            "startpage",
-        ]
-
-        for backend in backends:
+        for backend in self._backend_order():
             try:
-                logger.info(
-                    "Searching %r using DDGS backend=%s",
-                    query,
-                    backend,
-                )
-
                 with DDGS(timeout=8) as ddgs:
-                    results = ddgs.text(
-                        query,
-                        max_results=limit,
-                        backend=backend,
-                    )
-
-                for result in results:
-                    url = result.get("href") or result.get("url")
-
-                    if not url:
-                        continue
-
-                    normalized = self.url_manager.normalize(url)
-
-                    if normalized and normalized not in urls:
-                        urls.append(normalized)
-
-                    if len(urls) >= limit:
-                        break
-
-                if urls:
-                    logger.info(
-                        "Discovered %d seed URLs for %r using backend=%s",
-                        len(urls),
-                        query,
-                        backend,
-                    )
-                    return urls
-
+                    raw_results = ddgs.text(query, max_results=limit, backend=backend)
             except Exception as exc:
                 logger.warning(
-                    "DDGS backend=%s failed for %r (%s: %s); "
-                    "trying next backend",
-                    backend,
-                    query,
-                    type(exc).__name__,
-                    exc,
+                    "DDGS backend=%s failed for %r (%s: %s); trying next backend",
+                    backend, query, type(exc).__name__, exc,
                 )
+                continue
 
-        logger.warning(
-            "All DDGS search backends failed for %r; no seed URLs found.",
-            query,
-        )
+            results: List[DiscoveredResult] = []
+            seen = set()
+            for item in raw_results or []:
+                url = item.get("href") or item.get("url")
+                if not url or not is_valid_http_url(url):
+                    continue
+                normalized = self.url_manager.normalize(url)
+                if normalized in seen:
+                    continue
+                seen.add(normalized)
+                results.append(
+                    DiscoveredResult(
+                        url=normalized,
+                        title=(item.get("title") or "").strip(),
+                        snippet=(item.get("body") or "").strip(),
+                    )
+                )
+                if len(results) >= limit:
+                    break
 
-        return urls
+            if results:
+                self._preferred_backend = backend
+                logger.info("Discovered %d results for %r using backend=%s", len(results), query, backend)
+                return results
+
+        logger.warning("All DDGS search backends failed for %r; no results found.", query)
+        return []
 
     def crawl_url(self, url: str) -> Optional[CrawledPage]:
-        """
-        Fetch and parse a single URL, respecting robots.txt.
-        Returns None on failure so one bad source does not take down
-        the entire search/research request.
-        """
         normalized = self.url_manager.normalize(url)
 
         if not self.robots_checker.is_allowed(normalized):
-            logger.info(
-                "Skipping %s: disallowed by robots.txt",
-                normalized,
-            )
+            logger.info("Skipping %s: disallowed by robots.txt", normalized)
             return None
 
         try:
             fetched = self.page_fetcher.fetch(normalized)
         except FetchError as exc:
-            logger.info(
-                "Skipping %s: %s",
-                normalized,
-                exc,
-            )
+            logger.info("Skipping %s: %s", normalized, exc)
             return None
 
         try:
-            parsed = self.html_parser.parse(
-                fetched.content,
-                base_url=fetched.url,
-            )
+            parsed = self.html_parser.parse(fetched.content, base_url=fetched.url)
         except Exception as exc:
-            logger.info(
-                "Failed to parse %s: %s",
-                normalized,
-                exc,
-            )
+            logger.info("Failed to parse %s: %s", normalized, exc)
             return None
 
         if not parsed.text:
@@ -171,6 +121,7 @@ class Crawler:
             metadata={
                 **parsed.metadata,
                 "url": fetched.url,
+                "requested_url": normalized,
             },
         )
 
@@ -178,37 +129,26 @@ class Crawler:
         self,
         urls: List[str],
         max_concurrency: int = 5,
+        deadline_seconds: Optional[float] = None,
     ) -> List[CrawledPage]:
-        """
-        Crawl a list of URLs concurrently.
-        """
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-
         pages: List[CrawledPage] = []
-
         if not urls:
             return pages
 
-        with ThreadPoolExecutor(
-            max_workers=max(1, max_concurrency)
-        ) as executor:
-            futures = {
-                executor.submit(self.crawl_url, url): url
-                for url in urls
-            }
-
-            for future in as_completed(futures):
+        executor = ThreadPoolExecutor(max_workers=max(1, max_concurrency))
+        futures = {executor.submit(self.crawl_url, url): url for url in urls}
+        try:
+            for future in as_completed(futures, timeout=deadline_seconds):
                 try:
                     page = future.result()
                 except Exception as exc:
-                    logger.info(
-                        "Crawl task for %s raised: %s",
-                        futures[future],
-                        exc,
-                    )
+                    logger.info("Crawl task for %s raised: %s", futures[future], exc)
                     continue
-
                 if page is not None:
                     pages.append(page)
+        except FuturesTimeout:
+            logger.info("Crawl deadline reached with %d of %d pages fetched", len(pages), len(urls))
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
         return pages
