@@ -22,6 +22,7 @@ export default function Home() {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState(IDLE);
   const inputRef = useRef(null);
+  const pickerRef = useRef(null);
   const requestKey = `${mode}|${query}|${attempt}`;
 
   useEffect(() => {
@@ -106,12 +107,13 @@ export default function Home() {
             value={draft}
             onChange={handleDraftChange}
             onSubmit={() => submit("evidence")}
+            onArrowDown={() => pickerRef.current?.querySelector(".mode-card-featured")?.focus()}
             inputRef={inputRef}
           />
           <p className="hint" role="status">
             {hint}
           </p>
-          <ModePicker onPick={submit} />
+          <ModePicker onPick={submit} containerRef={pickerRef} />
         </main>
       )}
 
